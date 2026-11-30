@@ -12,6 +12,8 @@ Search the web and get SERP-style results with titles, URLs and snippets. Use th
 
 The full search query and pagination offset are sent to `https://api.desearch.ai`. Any account identifiers or URLs included in your query are part of that transmission. The `DESEARCH_API_KEY` value is sent to the same service in the HTTP `Authorization` header. Submit only inputs you are authorized to share with Desearch. Keep secrets and confidential information out of queries, account parameters and crawl URLs.
 
+The web-search client permits only HTTPS `GET /web` on `api.desearch.ai`, rejects all HTTP redirects, and ignores proxy environment settings. It reads only `DESEARCH_API_KEY` for authentication. These client restrictions do not constrain other shell commands or isolate credentials supplied by the host.
+
 ## Permissions and allowed tool scope
 
 Use OpenClaw's `exec` tool for the documented `python3 scripts/desearch.py` commands from this skill's directory. The API commands require the delivered script, a supported Python runtime, the `DESEARCH_API_KEY` environment variable and outbound HTTPS to `api.desearch.ai`; they print results to stdout. They need no browser or messaging tools, elevated execution, or unrelated local files. The optional environment setup writes `.venv` in the skill directory.
@@ -74,6 +76,10 @@ python3 scripts/desearch.py web "best sights in Georgia"
 - Returns up to 20 results per request; the actual count may vary. Use `--start` to skip results and paginate.
 
 ### Errors
+The client returns an `error` object containing the HTTP status code for HTTP failures, or `Connection failed` for transport failures. Remote error bodies and exception messages are withheld. These error objects currently still exit with code zero; inspect the JSON and require titled, linked search results when checking success. A missing key exits with code one. Reflected copies of the key are redacted from successful JSON or text responses.
+
+The following are examples of upstream API errors; the client exposes their status codes rather than their raw bodies.
+
 Status 401, Unauthorized (e.g., missing/invalid API key)
 ```json
 {
