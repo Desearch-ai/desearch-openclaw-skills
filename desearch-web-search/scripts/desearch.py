@@ -13,11 +13,33 @@ import argparse
 import json
 import os
 import sys
+from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 DESEARCH_BASE = "https://api.desearch.ai"
+
+
+class NoRedirects(HTTPRedirectHandler):
+    """Never forward an authenticated request to a redirect destination."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise URLError("API redirects are disabled")
+
+
+def redact_response(value, api_key):
+    """Keep a reflected credential out of the CLI's returned response."""
+    if isinstance(value, str):
+        return value.replace(api_key, "[REDACTED]")
+    if isinstance(value, list):
+        return [redact_response(item, api_key) for item in value]
+    if isinstance(value, dict):
+        return {
+            redact_response(key, api_key): redact_response(item, api_key)
+            for key, item in value.items()
+        }
+    return value
 
 
 def get_api_key() -> str:
@@ -32,8 +54,17 @@ def get_api_key() -> str:
 def api_request(
     method: str, path: str, params: dict = None, body: dict = None
 ) -> dict | str:
+    # This client exposes one operation. Check before reading the credential;
+    # neither callers nor environment variables may select another endpoint.
+    if (
+        DESEARCH_BASE != "https://api.desearch.ai"
+        or method != "GET"
+        or path != "/web"
+        or body
+    ):
+        return {"error": "Only HTTPS GET /web on api.desearch.ai is allowed"}
     api_key = get_api_key()
-    url = f"{DESEARCH_BASE}{path}"
+    url = "https://api.desearch.ai/web"
 
     if method == "GET" and params:
         filtered = {k: v for k, v in params.items() if v is not None}
@@ -46,28 +77,23 @@ def api_request(
         "User-Agent": "Desearch-Clawdbot/1.0",
     }
 
-    data = None
-    if method == "POST" and body:
-        data = json.dumps(body).encode()
-
     try:
-        req = Request(url, data=data, headers=headers, method=method)
-        with urlopen(req, timeout=60) as response:
+        req = Request(url, headers=headers, method="GET")
+        # Ignore proxy environment variables and reject every redirect, even
+        # same-host redirects. TLS certificate verification stays enabled.
+        opener = build_opener(ProxyHandler({}), NoRedirects())
+        with opener.open(req, timeout=60) as response:
             raw = response.read().decode()
             try:
-                return json.loads(raw)
+                return redact_response(json.loads(raw), api_key)
             except json.JSONDecodeError:
-                return raw
+                return redact_response(raw, api_key)
     except HTTPError as e:
-        error_body = e.read().decode() if e.fp else ""
-        try:
-            return json.loads(error_body)
-        except (json.JSONDecodeError, Exception):
-            return {"error": f"HTTP {e.code}: {e.reason}", "details": error_body}
-    except URLError as e:
-        return {"error": f"Connection failed: {e.reason}"}
-    except Exception as e:
-        return {"error": str(e)}
+        # Remote bodies/reasons and transport exception messages can reflect
+        # request headers. Return only a status code, never that untrusted text.
+        return {"error": f"HTTP {e.code}"}
+    except (URLError, OSError, ValueError, HTTPException):
+        return {"error": "Connection failed"}
 
 
 def cmd_web(args):
@@ -106,9 +132,7 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=__doc__,
     )
-    parser.add_argument(
-        "command", choices=["web"], help="Command to execute"
-    )
+    parser.add_argument("command", choices=["web"], help="Command to execute")
     parser.add_argument("query", help="Search query")
 
     parser.add_argument(
