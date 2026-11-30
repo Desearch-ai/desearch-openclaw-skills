@@ -13,6 +13,7 @@ import argparse
 import json
 import os
 import sys
+from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -30,7 +31,7 @@ def get_api_key() -> str:
 
 
 def api_request(
-    method: str, path: str, params: dict = None, body: dict = None
+    method: str, path: str, params: dict | None = None, body: dict | None = None
 ) -> dict | str:
     api_key = get_api_key()
     url = f"{DESEARCH_BASE}{path}"
@@ -62,11 +63,11 @@ def api_request(
         error_body = e.read().decode() if e.fp else ""
         try:
             return json.loads(error_body)
-        except (json.JSONDecodeError, Exception):
+        except json.JSONDecodeError:
             return {"error": f"HTTP {e.code}: {e.reason}", "details": error_body}
     except URLError as e:
         return {"error": f"Connection failed: {e.reason}"}
-    except Exception as e:
+    except (HTTPException, OSError, ValueError) as e:
         return {"error": str(e)}
 
 
