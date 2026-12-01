@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import sys
 import unittest
 from http.client import IncompleteRead
 from pathlib import Path
@@ -75,6 +76,30 @@ class WebSearchErrorsTests(unittest.TestCase):
             self.assertEqual(
                 self.request(), {"error": "HTTP 500: Server error", "details": ""}
             )
+
+    def test_http_integer_digit_limit_preserves_cli_error_fallback(self):
+        self.addCleanup(sys.set_int_max_str_digits, sys.get_int_max_str_digits())
+        sys.set_int_max_str_digits(4300)
+        raw = '{"number":' + "1" * 4301 + "}"
+        error = HTTPError(
+            "https://api.desearch.ai/web",
+            503,
+            "Unavailable",
+            {},
+            io.BytesIO(raw.encode()),
+        )
+        with (
+            patch.object(self.script, "urlopen", side_effect=error),
+            patch.object(sys, "argv", [str(SCRIPT), "web", "example"]),
+            contextlib.redirect_stdout(io.StringIO()) as stdout,
+            contextlib.redirect_stderr(io.StringIO()) as stderr,
+        ):
+            self.assertIsNone(self.script.main())
+        self.assertEqual(
+            json.loads(stdout.getvalue()),
+            {"error": "HTTP 503: Unavailable", "details": raw},
+        )
+        self.assertEqual(stderr.getvalue(), "")
 
     def test_url_error_retains_connection_prefix(self):
         with patch.object(self.script, "urlopen", side_effect=URLError("offline")):

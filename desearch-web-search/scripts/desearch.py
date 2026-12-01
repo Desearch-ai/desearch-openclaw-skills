@@ -63,7 +63,7 @@ def api_request(
         error_body = e.read().decode() if e.fp else ""
         try:
             return json.loads(error_body)
-        except json.JSONDecodeError:
+        except ValueError:
             return {"error": f"HTTP {e.code}: {e.reason}", "details": error_body}
     except URLError as e:
         return {"error": f"Connection failed: {e.reason}"}
